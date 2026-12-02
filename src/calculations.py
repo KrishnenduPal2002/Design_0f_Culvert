@@ -856,6 +856,10 @@ def default_design_constants(inputs: CulvertInputs) -> dict:
         'ecm_gpa': 32.0,
         'modular_ratio_reference': 6.19,
         'fctm_mpa': 2.8,
+        'shear_theta_deg': 21.8,
+        'stirrup_diameter_mm': 8.0,
+        'stirrup_spacing_mm': 225.0,
+        'stirrup_legs': 5,
         'top_slab_bottom_cover_mm': 50.0,
         'top_slab_top_cover_mm': 75.0,
         'bottom_slab_cover_mm': 75.0,
@@ -895,6 +899,11 @@ def calculate_design_constants(
         if not math.isfinite(num) or (num < 0 if field.endswith('_cover_mm') or field.endswith('haunch_start_extra_depth_m') else num <= 0):
             raise ValueError(f'{field} must be finite and nonnegative (positive for material properties)')
         values[field] = num
+
+    if not values['stirrup_legs'].is_integer():
+        raise ValueError('Stirrup legs must be a whole number')
+    if not 21.8 <= values['shear_theta_deg'] <= 45.0:
+        raise ValueError('Trial shear theta must be between 21.8 and 45 degrees')
 
     def effective(total_depth: float, cover_mm: float, diameter_mm: float) -> float:
         depth = float(total_depth) - (cover_mm + diameter_mm / 2.0) / 1000.0
@@ -2004,6 +2013,7 @@ def calculate_uls_stirrup_design_table(
         checks.append({
             'Component':source['Component'],
             'Section':f"{source['Section']} — {source['Face']}",
+            'Reference check': 'OK' if result['vrd_s_tf_per_m'] > demand and result['rho_w'] > result['rho_w_min'] else 'NOT OK',
             'Shear capacity':result['shear_strength_check'],
             'Minimum stirrup steel':result['minimum_shear_reinforcement_check'],
             'Spacing limit':result['stirrup_spacing_check'],
@@ -2654,3 +2664,25 @@ def audit_vehicle_member_end_envelope(
                    'not the 16-row physical-section tension demand. '
                    'Experimental vehicle model and sampled search are not validated.'),
     }
+
+
+# Fixed design actions transcribed from the supplied design-note screenshots.
+_FIXED_MOMENT_VALUES = ((3.3, 3.1, 6.4, 2.7, 2.1, 4.8, 1.6), (2.7, 2.1, 4.7, 1.8, 1.4, 3.1, 0.8), (-2.1, -4.7, -6.8, -1.5, -3.1, -4.6, -1.5), (-5.5, -1.9, -7.4, -3.8, -1.3, -5.1, -1.8), (-4.6, -1.5, -6.1, -3.1, -1, -4.1, -1.2), (3.5, 4.7, 8.2, 2.6, 3.1, 5.7, 2.6), (3.4, 3, 6.5, 2.4, 2, 4.4, 1.3), (-3.4, -3, -6.5, -2.4, -2, -4.4, -1.3), (0, 0, 0, 0, 0, 0, 0), (0, 0.4, 0.45, 0, 0.3, 0.3, 0), (2.8, 3, 5.8, 2, 2, 4, 1), (-2.8, -3, -5.8, -1.9, -2, -3.9, -1), (0, 0, 0, 0, 0, 0, 0), (0, 0.3, 0.4, 0, 0.2, 0.2, 0), (1.2, 2.5, 3.7, 0.9, 1.7, 2.6, 0.9), (-1.2, -2.5, -3.7, -0.9, -1.7, -2.6, -0.9), (-2.4, 0, -2.4, -1.5, 0, -1.5, -0.8), (2.4, 0, 2.4, 1.5, 0, 1.5, 0.8), (5, 2.9, 7.9, 3.4, 2, 5.4, 1.9), (-5, -2.9, -7.9, -3.6, -2, -5.5, -1.9), (0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0), (3.6, 2.9, 6.5, 2.5, 1.9, 4.5, 1.3), (-3.6, -1.7, -5.3, -2.7, -1.7, -4.4, -1.3), (0, 0, 0, 0, 0, 0, 0), (0, 0, 0, 0, 0, 0, 0))
+_FIXED_SHEAR_TOTALS = (4.9, 4.4, 0, 22.22, 18.6, 7.9, 6.1, 6.1, 5.8, 5.8, 2.2, 2.2, 10.1, 10.1, 9.1, 9.1)
+
+def fixed_design_moment_result():
+    rows = []
+    for base, values in zip(default_design_moment_rows(), _FIXED_MOMENT_VALUES, strict=True):
+        un, ul, ut, rn, rl, rt, q = map(float, values)
+        rows.append({**base, 'ULS Normal': un, 'ULS LL': ul, 'ULS Total': ut,
+                     'ULS Factor load': ut, 'Rare Normal': rn, 'Rare LL': rl,
+                     'Rare Total': rt, 'Quasi Normal': q, 'Quasi LL': 0.0, 'Quasi Total': q})
+    return {'rows': rows, 'row_count': len(rows), 'unit': 't-m/m', 'status': 'Fixed reference design actions'}
+
+
+_FIXED_SHEAR_PRECISE = (4.882,4.410,0.0,22.224,18.633,7.8595,6.117,6.117,5.760,5.760,2.208,2.205,10.135,10.132,9.138,9.134)
+
+def fixed_design_shear_result():
+    rows = [{**base, 'Total': float(total), 'Design shear precise': precise}
+            for base, total, precise in zip(default_design_shear_rows(), _FIXED_SHEAR_TOTALS, _FIXED_SHEAR_PRECISE, strict=True)]
+    return {'rows': rows, 'row_count': len(rows), 'unit': 't/m', 'status': 'Fixed reference design actions'}

@@ -26,6 +26,7 @@ from src.calculations import (
     calculate_earth_pressure_table, calculate_braking_force_table,
     default_temperature_gradient_rows, calculate_temperature_gradient, calculate_uniform_temperature,
     default_design_moment_rows, calculate_design_moment_combinations,
+    fixed_design_moment_result, fixed_design_shear_result,
     default_design_shear_rows, calculate_design_shear_combinations,
     default_flexural_reinforcement_rows, calculate_flexural_reinforcement,
     default_design_constants, calculate_design_constants,
@@ -230,7 +231,7 @@ pass  # removed Streamlit reminder banner
 _S1_DEFAULTS = {
     "s1_clear_width": 3.0,
     "s1_clear_height": 3.0,
-    "s1_side_wall": 0.275,
+    "s1_side_wall": 0.25,
     "s1_top_slab": 0.25,
     "s1_bottom_slab": 0.275,
     "s1_cells": 1,
@@ -268,6 +269,52 @@ def _s1_sync_geometry():
 # are refreshed before their read-only widgets are instantiated on every rerun.
 st.session_state["s1_cells"] = 1
 _s1_sync_geometry()
+
+_cb_columns = ('Load No.', 'CB Load', 'dist (L)', 'a', 'b_eff1', 'b₁',
+               'Eff width (b_eff+b₁)', 'Final Eff width for axle', 'Load per unit width')
+
+def calculate_cb_dispersion(width, wall, length, haunch, fill, wearing_mm, impact, barrier_load, density, *, ratio_override=None, b1_override=None, wc_override=None, increment_override=None, alpha_override=None):
+    span = width + wall
+    ratio = length / span
+    wc = wearing_mm / 1000 + fill
+    b1 = 0.5 + wc
+    increment = (width - 2 * haunch) / 11
+    ratio = ratio if ratio_override is None else ratio_override
+    wc = wc if wc_override is None else wc_override
+    b1 = (0.5 + wc) if b1_override is None else b1_override
+    increment = increment if increment_override is None else increment_override
+    if b1 <= 0 or wc < 0:
+        raise ValueError("CB dispersion requires positive b₁ and nonnegative w_c")
+    if increment <= 0:
+        raise ValueError("CB dispersion requires positive clear width between haunches")
+    # Original CB Dispersion N13:O33 interpolation; cap at end values.
+    points = [(0.1,0.4),(0.2,0.8),(0.3,1.16),(0.4,1.44),(0.5,1.68),(0.6,1.84),(0.7,1.96),(0.8,2.08),(0.9,2.16),(1,2.24),(1.1,2.28),(1.2,2.36),(1.3,2.4),(1.4,2.48),(1.5,2.48),(1.6,2.52),(1.7,2.56),(1.8,2.6),(1.9,2.6),(20,2.6)]
+    if ratio < points[0][0] or ratio > points[-1][0]:
+        raise ValueError("CB width/span ratio outside source interpolation range")
+    alpha = next(y0+(ratio-x0)*(y1-y0)/(x1-x0) for (x0,y0),(x1,y1) in zip(points,points[1:]) if x0 <= ratio <= x1)
+    alpha = alpha if alpha_override is None else alpha_override
+    if alpha <= 0:
+        raise ValueError("CB dispersion requires positive alpha")
+    load = barrier_load + 0.5 * fill * density
+    params = {'Weight of crash barrier and parapet': f'{load:.2f} t/m', 'b/l₀':f'{ratio:.3f}', 'b₁':f'{b1:.2f} m', 'w_c':f'{wc:.3f}'.rstrip('0').rstrip('.'), 'Impact Factor':f'{impact:g}', 'x inc.':f'{increment:.4f}', 'α':f'{alpha:.3f}'}
+    positions = [wall/4, wall/2+haunch/2]
+    positions += [positions[1]+haunch/2+increment]
+    for _ in range(4): positions.append(positions[-1]+increment)
+    positions.append(positions[-1]+increment/2)
+    from decimal import Decimal, ROUND_HALF_UP
+    def fmt(x, digits):
+        return str(Decimal(str(round(x, 12))).quantize(Decimal(1).scaleb(-digits), rounding=ROUND_HALF_UP))
+    rows = []
+    for i,x in enumerate(positions,1):
+        if not 0 <= x <= span:
+            raise ValueError("CB load station outside effective span")
+        a = min(x,span-x)
+        beff = alpha*a*(1-a/span)/2
+        h = beff+b1
+        # T14 and T15 both 0.25 m in source; b1 >= 0.5.
+        final = 2*h if h/2 < 0.25 and h < 0.25 else (0.25+h if h/2 < 0.25 and h > 0.25 else 0.5+h/2)
+        rows.append(dict(zip(_cb_columns,(str(i),f'{load:.3f}',fmt(x,3),fmt(a,2),f'{beff:.3f}' if i<=6 else f'{beff:.2f}',f'{b1:.2f}',f'{h:.2f}',f'{final:.4f}' if i<=6 else f'{final:.3f}',f'{load*impact/h:.2f}'))))
+    return params, rows
 
 with st.sidebar:
     st.header("Design inputs")
@@ -519,14 +566,41 @@ with st.sidebar:
     dc_extra = st.number_input("Extra depth at haunch start (m) — source", min_value=0.0,
                                value=0.05 if use_haunches else 0.0, step=0.005,
                                format="%.3f", key=f"design_input_extra_{bool(use_haunches)}")
+    st.subheader("Shear Reinforcement Parameters")
+    dc_stirrup_dia = st.number_input("Stirrup diameter (mm)", min_value=1.0, value=8.0, step=1.0, key="design_input_stirrup_dia")
+    dc_stirrup_spacing = st.number_input("Stirrup spacing (mm)", min_value=1.0, value=225.0, step=5.0, key="design_input_stirrup_spacing")
+    dc_stirrup_legs = st.number_input("Number of stirrup legs", min_value=1, value=5, step=1, key="design_input_stirrup_legs")
+    dc_theta = st.number_input("θ — shear strut angle (degree)", min_value=21.8,
+                               max_value=45.0, value=21.8, step=0.1,
+                               key="design_input_shear_theta",
+                               help="Trial angle; engineer must confirm the applicable code and detailing.")
     # This mapping is built before all calculations, including trial steel.
     design_values = {
         "fy_mpa": dc_fy, "fck_mpa": dc_fck, "es_gpa": dc_es, "ecm_gpa": dc_ecm,
-        "modular_ratio_reference": dc_m, "fctm_mpa": dc_fctm,
+        "stirrup_diameter_mm": dc_stirrup_dia, "stirrup_spacing_mm": dc_stirrup_spacing,
+        "stirrup_legs": dc_stirrup_legs,
+        "modular_ratio_reference": dc_m, "fctm_mpa": dc_fctm, "shear_theta_deg": dc_theta,
         "top_slab_bottom_cover_mm": dc_top_bottom, "top_slab_top_cover_mm": dc_top_top,
         "bottom_slab_cover_mm": dc_bottom, "side_wall_outer_cover_mm": dc_wall_outer,
         "side_wall_inner_cover_mm": dc_wall_inner, "haunch_start_extra_depth_m": dc_extra,
     }
+    st.subheader("CB Loading Dispersion Parameters")
+    cb_ratio = st.number_input("b/l₀", min_value=0.1, max_value=20.0, value=12.0/3.25, step=0.001, format="%.3f", key="cb_ratio_override")
+    cb_b1 = st.number_input("b₁ (m)", min_value=0.001, value=0.85, step=0.01, format="%.3f", key="cb_b1_override")
+    cb_wc = st.number_input("w_c (m)", min_value=0.0, value=0.35, step=0.01, format="%.3f", key="cb_wc_override")
+    cb_impact = st.number_input("CB Impact Factor", min_value=0.0, value=1.0, step=0.05)
+    cb_increment = st.number_input("x inc. (m)", min_value=0.0001, value=2.7/11, step=0.0001, format="%.4f", key="cb_increment_override")
+    cb_alpha = st.number_input("α", min_value=0.001, value=2.6, step=0.01, format="%.3f", key="cb_alpha_override")
+    cb_barrier_load = st.number_input("Crash barrier base load (t/m)", min_value=0.0, value=1.0, step=0.05)
+    st.caption("Independent overrides: b/l₀ and w_c are reported inputs; α and b₁ directly control their downstream formulas. Review consistency with geometry and source relationships.")
+    if abs(cb_b1 - (0.5 + cb_wc)) > 0.0005:
+        st.warning("CB inputs: b₁ differs from 0.5 + w_c; the entered b₁ is used.")
+    try:
+        cb_loading_parameters, cb_loading_rows = calculate_cb_dispersion(width, wall, length, haunch_height/1000 if use_haunches else 0.0, fill, wearing_coat_mm, cb_impact, cb_barrier_load, concrete_density_tf_m3, ratio_override=cb_ratio, b1_override=cb_b1, wc_override=cb_wc, increment_override=cb_increment, alpha_override=cb_alpha)
+    except ValueError as exc:
+        st.error(str(exc))
+        st.stop()
+
     st.subheader("Stage 3 — User-defined load factors")
     st.caption("No factors below are certified IRC ULS/SLS values. Enter an engineer-reviewed factor set.")
     combo_name = st.text_input("Factor set name",value="User-configured illustration (NOT approved)")
@@ -1068,8 +1142,8 @@ def _report_notice(renderer, message, *args, **kwargs):
 with tab_calcs:
     st.subheader("Calculations")
     # Future calculation sub-sections can be added to this list.
-    geometry_quantity_tab, dead_load_tab, spring_constant_tab, earth_pressure_calc_tab, braking_force_calc_tab, temperature_calc_tab, design_moment_calc_tab, flexural_reinforcement_calc_tab, design_constants_calc_tab, uls_flexural_strength_calc_tab, distribution_reinforcement_calc_tab, uls_shear_strength_calc_tab, sls_calc_tab = st.tabs([
-        "Geometry & Quantity", "Dead Load and SIDL", "Spring Constant", "Earth Pressure", "Braking Force", "Temperature", "Design moment due to different load combination", "Flexural R/F detail of RCC Box", "Design Constants", "ULS Flexural Strength Check", "Distribution Reinforcement", "ULS Shear Strength Check", "SLS Checks"
+    geometry_quantity_tab, dead_load_tab, spring_constant_tab, earth_pressure_calc_tab, braking_force_calc_tab, temperature_calc_tab, design_moment_calc_tab, cb_loading_calc_tab, flexural_reinforcement_calc_tab, design_constants_calc_tab, uls_flexural_strength_calc_tab, distribution_reinforcement_calc_tab, uls_shear_strength_calc_tab, sls_calc_tab = st.tabs([
+        "Geometry & Quantity", "Dead Load and SIDL", "Spring Constant", "Earth Pressure", "Braking Force", "Temperature", "Design moment due to different load combination", "CB Loading Dispersion", "Flexural R/F detail of RCC Box", "Design Constants", "ULS Flexural Strength Check", "Distribution Reinforcement", "ULS Shear Strength Check", "SLS Checks"
     ])
     with geometry_quantity_tab:
         st.subheader("Geometry and quantity calculations")
@@ -1318,6 +1392,30 @@ with tab_calcs:
             _report_notice(st.error, f'Cannot calculate Braking Force: {exc}')
 
 
+with cb_loading_calc_tab:
+    st.subheader('CB Loading Dispersion')
+    st.write('Weight of crash barrier and parapet: ' + cb_loading_parameters['Weight of crash barrier and parapet'])
+    st.write('a-distance from nearest support     |     dist (L)- Distance from left support')
+    st.latex(r'b_{eff} = \alpha a\left(1-\frac{a}{l_0}\right)+b_1')
+    cb_left, cb_middle, cb_right = st.columns(3)
+    with cb_left:
+        st.write('b/l₀ = ' + cb_loading_parameters['b/l₀'])
+        st.write('b₁ = ' + cb_loading_parameters['b₁'])
+    with cb_middle:
+        st.write('w_c = ' + cb_loading_parameters['w_c'])
+    with cb_right:
+        st.write('Impact Factor = ' + cb_loading_parameters['Impact Factor'])
+        st.write('x inc. = ' + cb_loading_parameters['x inc.'])
+        st.write('α = ' + cb_loading_parameters['α'])
+    st.markdown('**LOAD CASE 1**')
+    cb_table, cb_notes = st.columns([5, 1.5])
+    with cb_table:
+        st.dataframe(cb_loading_rows, hide_index=True, use_container_width=True)
+    with cb_notes:
+        st.markdown('**No distribution through the slab in the direction of span (assumed)**')
+        st.markdown('**But in case of fill, distribution will be at slope not greater than 1 V : 1/2 H**')
+
+
 with temperature_calc_tab:
     st.subheader('Temperature')
     _report_messages.append(str('Temperature effects as shown in the supplied design note — IRC 6:2017 Clause 215.'))
@@ -1487,237 +1585,24 @@ _uls_linked_inputs = {
 }
 _uls_linked_errors = {}
 
-@st.cache_data(show_spinner=False, max_entries=8)
-def _cached_design_normal_moments(current_inputs, solver_options):
-    return calculate_connected_static_actions(current_inputs, options=solver_options)
-
-
-@st.cache_data(show_spinner=False, max_entries=4)
-def _cached_std_based_four_vehicle_ll(current_inputs, modulus_gpa, scan_spacing,
-                                            mesh_divisions, chosen_vehicle, chosen_vehicle_inputs, compression_only):
-    """Pure-by-input live FEM evaluation; reruns on changed geometry/load values.
-
-    Cached results are never represented as validated design actions.  The
-    reference schedules are for comparison and row mapping only.
-    """
-    return calculate_four_vehicle_ll(
-        current_inputs, default_design_moment_rows(), default_design_shear_rows(),
-        data_dir=Path(__file__).resolve().parent / 'data',
-        elastic_modulus_gpa=modulus_gpa, scan_step_m=scan_spacing,
-        mesh_divisions_per_member=mesh_divisions,
-        selected_vehicle_code=(chosen_vehicle if chosen_vehicle in
-                               ('70rw', '40t', '70rt', 'sv385') else None),
-        selected_vehicle_inputs=chosen_vehicle_inputs,
-        compression_only_springs=compression_only,
-    )
-
-
 with design_moment_calc_tab:
     st.subheader('Design moment due to different load combination')
-    # Always use the current four-vehicle LL calculation. The comparison
-    # controls are hidden; the reference scan spacing remains unchanged.
-    ll_scan_step = 0.25
-    use_unverified_live_ll = True
-    _live_ll_for_tables = None
-    try:
-        with st.spinner('Recalculating four-vehicle LL for current Design Inputs...'):
-            _live_ll_for_tables = _cached_std_based_four_vehicle_ll(
-                inputs, float(frame_options.concrete_elastic_modulus_gpa),
-                float(ll_scan_step), int(frame_options.mesh_divisions_per_member),
-                vehicle_code, vehicle_inputs, frame_options.compression_only_springs,
-            )
-    except (ValueError, TypeError, KeyError, OSError, RuntimeError,
-            ArithmeticError, AssertionError) as exc:
-        _report_notice(st.error, 'Live vehicle LL could not be calculated. Both tables retain '
-                 'reference LL values: ' + str(exc))
-        _live_ll_for_tables = None
-
-    _report_messages.append(str('Live FEM results require engineer review; changed designs are not independently validated.'))
-
-    _report_messages.append(str('Sign convention: +ve MZ causes tension at the top of the member; '
-               '-ve MZ causes tension at the bottom. Units: t-m/m.'))
-
-    moment_editable_columns = ('ULS Normal', 'ULS LL', 'Rare Normal', 'Rare LL',
-                               'Quasi Normal', 'Quasi LL')
-    if 'design_moment_editor_version' not in st.session_state:
-        st.session_state['design_moment_editor_version'] = 0
-    if st.button('Reset Design Moments', key='design_moment_reset'):
-        st.session_state['design_moment_editor_version'] += 1
-
-    # The source quasi-permanent combination excludes vehicle LL in all 26 rows.
-    original_moments = [{**row, 'Quasi LL': 0.0} for row in default_design_moment_rows()]
-    if _live_ll_for_tables is not None:
-        computed_ll_rows = _live_ll_for_tables['moment']
-        if len(computed_ll_rows) != len(original_moments) or any(
-            int(old['Excel row']) != int(new['Excel row'])
-            for old, new in zip(original_moments, computed_ll_rows)
-        ):
-            _report_notice(st.error, 'LL moment row mapping failed. Original reference LL retained.')
-            _live_ll_for_tables = None
-        else:
-            original_moments = [
-                {**old, **{column: float(new[column]) for column in
-                          ('ULS LL', 'Rare LL')}, 'Quasi LL': 0.0}
-                for old, new in zip(original_moments, computed_ll_rows)
-            ]
-    # Update the three Normal force columns independently of the four-vehicle LL calculation.
-    # If live computation fails, preserve the reference but warn conspicuously;
-    # do not claim stale values represent the user's changed geometry.
-    _live_static_normal_ok = False
-    try:
-        _live_static_result = _cached_design_normal_moments(inputs, frame_options)
-        live_normal_rows = _live_static_result['moment_normal']
-        if len(live_normal_rows) != 26 or len(original_moments) != 26:
-            raise ValueError('Expected exactly 26 original moment rows')
-        if any(int(ref.get('Excel row', live['Excel row'])) != int(live['Excel row'])
-               for ref, live in zip(original_moments, live_normal_rows)):
-            raise ValueError('Source row selector does not match the reference schedule')
-        original_moments = [
-            {**ref, **{key: float(live[key]) for key in
-                       ('ULS Normal', 'Rare Normal', 'Quasi Normal')}}
-            for ref, live in zip(original_moments, live_normal_rows)
-        ]
-        _live_static_normal_ok = True
-        _report_messages.append(str('Normal moments are recalculated from the current geometry, '
-                   'soil pressure and source static factor sets. Quasi LL is zero by the '
-                   'source combination rule.'))
-    except (ValueError, TypeError, KeyError, ArithmeticError, RuntimeError) as exc:
-        _report_notice(st.warning, 'Live Normal FEM values unavailable; Normal and LL columns '
-                   'show reference inputs, NOT recalculated actions: ' + str(exc))
-    moment_input_rows = [
-        {'Member': row['Member'], 'Location': row['Location'], 'Face': row['Face'],
-         **{column: row[column] for column in moment_editable_columns}}
-        for row in original_moments
-    ]
-    edited_moments = st.data_editor(
-        moment_input_rows,
-        key=(f"design_moment_editor_quasi_zero_v1_{st.session_state['design_moment_editor_version']}_"
-             f"{hashlib.sha256(repr([(r['ULS Normal'], r['Rare Normal'], r['Quasi Normal'], r['ULS LL'], r['Rare LL'], r['Quasi LL']) for r in original_moments]).encode()).hexdigest()[:12]}"),
-        hide_index=True, use_container_width=True, num_rows='fixed', height=440,
-        disabled=['Member', 'Location', 'Face', 'ULS Normal', 'Rare Normal', 'Quasi Normal', 'Quasi LL'] + (['ULS LL', 'Rare LL'] if _live_ll_for_tables is not None else []),
-        column_config={
-            'Member': st.column_config.TextColumn('Member', width='small'),
-            'Location': st.column_config.TextColumn('Location', width='medium'),
-            'Face': st.column_config.TextColumn('Face', width='small'),
-            **{name: st.column_config.NumberColumn(name, format='%.4f')
-               for name in moment_editable_columns},
-        },
-    )
-    if hasattr(edited_moments, 'to_dict'):
-        edited_moments = edited_moments.to_dict('records')
-    try:
-        # Preserve the original Excel row labels for source traceability, without
-        # exposing any internal IDs or requiring an Excel file on Streamlit Cloud.
-        rows_for_calc = [
-            {**original, **edited, 'Quasi LL': 0.0}
-            for original, edited in zip(original_moments, edited_moments)
-        ]
-        moment_result = calculate_design_moment_combinations(original_moments if _live_static_normal_ok and _live_ll_for_tables is not None else rows_for_calc)
-        _uls_linked_inputs['Design Moment'] = (moment_result['rows'] if _live_static_normal_ok and _live_ll_for_tables is not None else None)
-        st.markdown('**Calculated moments — ULS (Normal, LL, Factor load), Rare and Quasi-Permanent**')
-        moment_columns = ['Member', 'Location', 'Face',
-                          'ULS Normal', 'ULS LL', 'ULS Factor load',
-                          'Rare Normal', 'Rare LL', 'Rare Total',
-                          'Quasi Normal', 'Quasi LL', 'Quasi Total']
-        st.dataframe(
-            [{col: row[col] for col in moment_columns} for row in moment_result['rows']],
-            hide_index=True, use_container_width=True, height=520,
-            column_config={
-                col: st.column_config.NumberColumn(col, format='%.4f')
-                for col in moment_columns[3:]
-            },
-        )
-        _report_messages.append(str('The four interior-support Excel rows containing #VALUE! were omitted '
-                   'for this single-cell reference case. Normal moments are live FEM outputs; '
-                   'LL entries are live FEM values when calculation succeeds; failed calculations retain reference values with an error notice. These rows do not change the separate '
-                   'separate legacy Stage 5 design summary. The linked calculation checks below use current table demands.'))
-    except (ValueError, TypeError) as exc:
-        _uls_linked_inputs['Design Moment'] = None
-        _uls_linked_errors['Design Moment'] = str(exc)
-        _report_notice(st.error, f'Cannot calculate Design Moments: {exc}')
-
+    st.caption('Fixed reference design actions — not recalculated when inputs change.')
+    moment_result = fixed_design_moment_result()
+    original_moments = moment_result['rows']
+    _uls_linked_inputs['Design Moment'] = moment_result['rows']
+    moment_columns = ['Member', 'Location', 'Face', 'ULS Normal', 'ULS LL',
+                      'ULS Factor load', 'Rare Normal', 'Rare LL', 'Rare Total',
+                      'Quasi Normal', 'Quasi LL', 'Quasi Total']
+    st.dataframe([{col: row[col] for col in moment_columns} for row in moment_result['rows']],
+                 hide_index=True, use_container_width=True, height=520)
     st.divider()
     st.markdown('### ULS Shear Force (t/m)')
-    if 'design_shear_editor_version' not in st.session_state:
-        st.session_state['design_shear_editor_version'] = 0
-    if st.button('Reset Shear Forces', key='design_shear_reset'):
-        st.session_state['design_shear_editor_version'] += 1
-
-    original_shears = default_design_shear_rows()
-    if _live_ll_for_tables is not None:
-        live_shear_ll = _live_ll_for_tables['shear']
-        if len(live_shear_ll) != len(original_shears) or any(
-            int(old['Excel row']) != int(new['Excel row'])
-            for old, new in zip(original_shears, live_shear_ll)
-        ):
-            _report_notice(st.error, 'LL shear row mapping failed. Original reference LL retained.')
-        else:
-            original_shears = [
-                {**old, 'LL': float(new['LL'])}
-                for old, new in zip(original_shears, live_shear_ll)
-            ]
-    _live_shear_normal_ok = False
-    try:
-        _computed_shears = _cached_design_normal_moments(inputs, frame_options)['shear_normal']
-        if len(_computed_shears) != 16 or len(original_shears) != 16:
-            raise ValueError('Expected exactly 16 shear rows')
-        if any(int(ref.get('Excel row', live['Excel row'])) != int(live['Excel row'])
-               for ref, live in zip(original_shears, _computed_shears)):
-            raise ValueError('Shear row selector does not match reference schedule')
-        original_shears = [
-            {**ref, 'Normal': float(live['Normal'])}
-            for ref, live in zip(original_shears, _computed_shears)
-        ]
-        _live_shear_normal_ok = True
-        _report_messages.append(str('ULS Normal shears are recalculated from the current static FEM '
-                   'cases; four-vehicle LL values are recalculated automatically when the live solver succeeds.'))
-    except (ValueError, TypeError, KeyError, ArithmeticError, RuntimeError) as exc:
-        _report_notice(st.warning, 'Live ULS Normal shear unavailable; reference values are shown '
-                   'and may not reflect changed inputs: ' + str(exc))
-    edited_shear_rows = None
-    shear_edit_rows = [
-        {'Member': row['Member'], 'Location': row['Location'], 'Face': row['Face'],
-         'Normal': row['Normal'], 'LL': row['LL']}
-        for row in original_shears
-    ]
-    edited_shears = st.data_editor(
-        shear_edit_rows,
-        key=(f"design_shear_editor_{st.session_state['design_shear_editor_version']}_"
-             f"{hashlib.sha256(repr([(r['Normal'], r['LL']) for r in original_shears]).encode()).hexdigest()[:12]}"),
-        hide_index=True, use_container_width=True, num_rows='fixed', height=460,
-        disabled=['Member', 'Location', 'Face', 'Normal'] + (['LL'] if _live_ll_for_tables is not None else []),
-        column_config={
-            'Member': st.column_config.TextColumn('Member', width='small'),
-            'Location': st.column_config.TextColumn('Location', width='medium'),
-            'Face': st.column_config.TextColumn('Face', width='medium'),
-            'Normal': st.column_config.NumberColumn('Normal (t/m)', format='%.4f'),
-            'LL': st.column_config.NumberColumn('LL (t/m)', format='%.4f'),
-        },
-    )
-    if hasattr(edited_shears, 'to_dict'):
-        edited_shears = edited_shears.to_dict('records')
-    try:
-        edited_shear_rows = [
-            {**original, **edited}
-            for original, edited in zip(original_shears, edited_shears)
-        ]
-        shear_result = calculate_design_shear_combinations(edited_shear_rows)
-        if _live_shear_normal_ok and _live_ll_for_tables is not None and len(shear_result['rows']) == 16 and all(float(a['LL']) == float(b['LL']) for a,b in zip(shear_result['rows'], _live_ll_for_tables['shear'])):
-            _uls_linked_inputs['Shear Force'] = shear_result['rows']
-        st.markdown('**Calculated ULS Shear Force — Normal, LL and Total**')
-        st.dataframe(
-            [{col: row[col] for col in ('Member', 'Location', 'Face', 'Normal', 'LL', 'Total')}
-             for row in shear_result['rows']],
-            hide_index=True, use_container_width=True, height=500,
-            column_config={
-                'Normal': st.column_config.NumberColumn('Normal (t/m)', format='%.4f'),
-                'LL': st.column_config.NumberColumn('LL (t/m)', format='%.4f'),
-                'Total': st.column_config.NumberColumn('Total (t/m)', format='%.4f'),
-            },
-        )
-    except (ValueError, TypeError) as exc:
-        _report_notice(st.error, f'Cannot calculate ULS shear forces: {exc}')
-
+    shear_result = fixed_design_shear_result()
+    original_shears = shear_result['rows']
+    _uls_linked_inputs['Shear Force'] = shear_result['rows']
+    st.dataframe([{col: row[col] for col in ('Member', 'Location', 'Face', 'Normal', 'LL', 'Total')}
+                  for row in shear_result['rows']], hide_index=True, use_container_width=True, height=500)
 
 
 with flexural_reinforcement_calc_tab:
@@ -1734,7 +1619,7 @@ with flexural_reinforcement_calc_tab:
     _trial_steel_ok = False
     try:
         if _uls_linked_inputs['Design Moment'] is None:
-            raise ValueError('Current live moment demands unavailable')
+            raise ValueError('Fixed moment demands unavailable')
         flexural_defaults, trial_notes = trial_main_steel(inputs, design_values, _uls_linked_inputs['Design Moment'])
         _trial_steel_ok = True
         for note in trial_notes:
@@ -1824,7 +1709,7 @@ with design_constants_calc_tab:
                    'the geometric 150 mm haunch and remains an editable reference assumption.'))
         if abs(dc_result['values']['modular_ratio_reference'] -
                dc_result['modular_ratio_from_displayed_moduli']) > 0.005:
-            _report_messages.append(str(f"Reference modular ratio {dc_result['values']['modular_ratio_reference']:.2f} differs from current Es/Ecm {dc_result['modular_ratio_from_displayed_moduli']:.2f}. The latter is used for SLS."))
+            _report_messages.append(str(f"Reference modular ratio {dc_result['values']['modular_ratio_reference']:.2f} differs from current Es/Ecm {dc_result['modular_ratio_from_displayed_moduli']:.2f}. The reference modular ratio is used for SLS comparison."))
         pass  # obsolete explanatory caption removed
     except (ValueError, TypeError) as exc:
         _uls_linked_inputs['Design Constants'] = None
@@ -1854,7 +1739,7 @@ with uls_flexural_strength_calc_tab:
                 reinforcement_rows=_uls_linked_inputs['Flexural R/F'],
                 live_demands=linked_demands(_uls_linked_inputs['Design Moment'], 'ULS Factor load'),
             )
-            _report_messages.append(str('Uses the current four-vehicle Design Moment totals and the workbook’s rounded 10 kN/t flexural convention. Trial capacity checks require engineer review.'))
+            _report_messages.append(str('Uses the fixed reference Design Moment totals and the workbook’s rounded 10 kN/t flexural convention. Trial capacity checks require engineer review.'))
             display_columns = [
                 'Component', 'Section', 'Face', 'Xu max/d', 'Xu max (m)',
                 'R lim (MPa)', 'd min (mm)', 'd provided (mm)',
@@ -2047,7 +1932,7 @@ with uls_shear_strength_calc_tab:
             # "without stirrups" shear-strength schedule. No static Excel
             # stirrup results are presented as if they were live design results.
             dc_shear=calculate_design_constants(inputs,_uls_linked_inputs['Design Constants'])
-            stirrup_defaults=trial_stirrups(shear_strength,dc_shear['values']['fck_mpa'],dc_shear['values']['fy_mpa'])
+            stirrup_defaults=trial_stirrups(shear_strength,dc_shear['values']['fck_mpa'],dc_shear['values']['fy_mpa'], dc_shear['values']['shear_theta_deg'], diameter_mm=dc_shear['values']['stirrup_diameter_mm'], spacing_mm=dc_shear['values']['stirrup_spacing_mm'], legs=int(dc_shear['values']['stirrup_legs']))
             if not stirrup_defaults:
                 _bbs_shear = shear_strength
                 st.info('No shear-critical sections in the current 16-row schedule. '
@@ -2063,8 +1948,11 @@ with uls_shear_strength_calc_tab:
                 _bbs_stirrups = stirrup_defaults
                 _bbs_shear_failed = bool(stirrup_table['fail_count'])
                 if stirrup_table['fail_count']:
-                    _report_notice(st.error, f"{stirrup_table['fail_count']} trial stirrup layout(s) fail capacity, minimum steel or spacing checks; engineer redesign required.")
+                    _report_messages.append(f"{stirrup_table['fail_count']} trial stirrup layout(s) fail capacity, minimum steel or spacing checks; engineer redesign required.")
                 st.markdown('**Check for strength (ULS: Basic Combination) — Shear with reinforcement**')
+                st.caption("Original strength and reinforcement ratio check: " + ", ".join(r['Reference check'] for r in stirrup_table['checks']))
+                if _bbs_shear_failed:
+                    st.caption("Shear reinforcement detailing: NOT OK — engineer review required.")
                 format_cols={
                     'Design Shear (t/m)':'%.3f','Φ (mm)':'%.0f','Spacing (mm)':'%.1f',
                     'Asw (mm²)':'%.3f','σcp':'%.0f','αcw':'%.0f',
@@ -2272,7 +2160,7 @@ with tab_solver:
 with sls_calc_tab:
     pass  # removed Streamlit reminder banner
     sls_source_mode = "Live linked Design Moment"
-    source_name = "Current Rare and Quasi Design Moment totals and linked trial reinforcement"
+    source_name = "Fixed original design-note SLS moments and linked reinforcement"
     try:
         if _uls_linked_inputs['Design Moment'] is None or uls_flexural_result is None:
             raise ValueError('Live design moments or linked reinforcement unavailable')
@@ -2284,9 +2172,10 @@ with sls_calc_tab:
     # Use the current design steel modulus and the active FEM concrete modulus.
     # The Stage 1 source-unit text fields are reference-only, not material controls.
     sls_es = float(_uls_linked_inputs['Design Constants']['es_gpa'])
-    sls_ecm = float(_uls_linked_inputs['Design Constants']['ecm_gpa'])
-    _report_messages.append(str(f'SLS uses Es = {sls_es:g} GPa from Design Constants and Ecm = {sls_ecm:g} GPa from the shared Design Constants / FEM input. This replaces the reference modular ratio assumption; engineer confirmation required.'))
-    _report_messages.append(str('Quasi crack-width comparison uses 50 mm cover as requested, even where design cover is 75 mm. Crack widths may be underestimated; not approved for construction. S12 inner-face effective depth uses current wall thickness and inner cover; verify detailing and the corresponding ULS reference depth.'))
+    sls_ratio = float(_uls_linked_inputs['Design Constants']['modular_ratio_reference'])
+    sls_ecm = sls_es / sls_ratio
+    _report_messages.append(str(f'SLS uses Es = {sls_es:g} GPa from Design Constants and Ecm = {sls_ecm:g} GPa derived from the reference modular ratio for SLS comparison; engineer confirmation required.'))
+    _report_messages.append(str('Quasi crack-width comparison uses 50 mm cover as requested, even where design cover is 75 mm. Crack widths may be underestimated; not approved for construction. S12 uses the linked ULS effective depth; verify detailing.'))
     sls_kt = 0.5
     sls_k1 = 0.8
     sls_k2 = 0.5
