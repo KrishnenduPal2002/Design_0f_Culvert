@@ -39,7 +39,7 @@ from src.calculations import (
 from src.drawings import (draw_culvert, draw_load_schematic, export_schematic_dxf,
                          draw_vehicle_loading, export_vehicle_reference_dxf)
 from src.reports import to_csv_bytes, to_json_bytes
-from src.earth_pressure import EarthPressureInputs
+from src.earth_pressure import EarthPressureInputs, TF_TO_KN
 from src.traffic_loads import BrakingInputs
 from src.vehicle_loading import (VehicleLoadingInputs, vehicle_preset)
 from src.load_combinations import CombinationInputs
@@ -73,6 +73,76 @@ from src.reinforcement_drawings import (
     make_review_pdf, export_reinforcement_dxf,
 )
 
+
+
+
+# IS 2911 (Part 1/Sec 1):2010, Annex C, Table 3 (as supplied by the engineer).
+# These are lateral PILE soil-modulus ranges, not verified vertical culvert
+# foundation moduli. Keep the reference lookup separate from the actual k_v.
+_SPRING_SOIL_RANGES = {
+    "Very loose sand": ("0–4", None, {"Dry": (0.0, 0.4), "Submerged": (0.0, 0.2)}),
+    "Loose sand": ("4–10", (4.0, 10.0), {"Dry": (0.4, 2.5), "Submerged": (0.2, 1.4)}),
+    "Medium sand": ("10–35", (10.0, 35.0), {"Dry": (2.5, 7.5), "Submerged": (1.4, 5.0)}),
+    "Dense sand": ("> 35", None, {"Dry": (7.5, 20.0), "Submerged": (5.0, 12.0)}),
+}
+
+
+def _spring_soil_reference_rows():
+    rows = []
+    for j, (soil, (n_range, _, ranges)) in zip(("i)", "ii)", "iii)", "iv)"), _SPRING_SOIL_RANGES.items()):
+        def range_text(condition):
+            low, high = ranges[condition]
+            return f"< {high:.1f}" if low == 0.0 else f"{low:.1f}–{high:.1f}"
+        rows.append({"Sl. No.": j, "Soil Type": soil, "N (Blows/30 cm)": n_range,
+                     "Dry": range_text("Dry"), "Submerged": range_text("Submerged")})
+    return rows
+
+
+def _spring_reference_eta(soil, condition, *, n=None, manual=None):
+    """Return eta_h in thousands of kN/m³; never select a vertical k_v."""
+    _, n_bounds, ranges = _SPRING_SOIL_RANGES[soil]
+    low, high = ranges[condition]
+    if n_bounds is not None:
+        n1, n2 = n_bounds
+        if n is None or not math.isfinite(n) or not n1 <= n <= n2:
+            raise ValueError("SPT N is outside the selected soil range.")
+        return low + (n - n1) / (n2 - n1) * (high - low)
+    if manual is None or not math.isfinite(manual) or not (
+        0 < manual < high if low == 0 else low <= manual <= high
+    ):
+        raise ValueError("Select a positive reference modulus within the listed range.")
+    return float(manual)
+
+
+def _spring_tributary_schematic():
+    """Illustration of the tributary-area rule, not a drawing of actual mesh spacing."""
+    fig, ax = plt.subplots(figsize=(7.0, 2.25))
+    # Frame centreline and representative vertical nodal spring symbols.
+    ax.plot([0, 4, 4, 0, 0], [0, 0, 1.55, 1.55, 0], color="black", lw=1.3)
+    for x in range(5):
+        ax.plot(x, 0, "o", color="black", ms=3.5)
+        ax.plot([x, x, x-.075, x+.075, x-.075, x+.075, x, x],
+                [0, -.08, -.16, -.24, -.32, -.40, -.48, -.56], color="black", lw=.9)
+        ax.plot([x-.19, x+.19], [-.56, -.56], color="black", lw=.9)
+        for dx in (-.14, -.04, .06):
+            ax.plot([x+dx, x+dx-.08], [-.56, -.64], color="black", lw=.65)
+    # Central node b_i includes half of each adjacent element.
+    ax.axvspan(1.5, 2.5, ymin=.23, ymax=.44, color="#dce7ef", alpha=.9, zorder=-1)
+    for x in (1.5, 2.5):
+        ax.plot([x, x], [-.78, .04], ls="--", color="#506779", lw=.7)
+    ax.annotate("", xy=(2.5, -.77), xytext=(1.5, -.77),
+                arrowprops={"arrowstyle": "<->", "color": "#30495c", "lw": .85})
+    ax.text(2, -.88, r"$b_i$", ha="center", va="top", fontsize=10)
+    for a, b, label in ((1, 2, r"$L_{i-1,i}$"), (2, 3, r"$L_{i,i+1}$")):
+        ax.annotate("", xy=(b, .25), xytext=(a, .25),
+                    arrowprops={"arrowstyle": "<->", "color": "#30495c", "lw": .85})
+        ax.text((a+b)/2, .30, label, ha="center", va="bottom", fontsize=9)
+    ax.text(2, 1.06, "Idealised RCC box centreline", ha="center", fontsize=10)
+    ax.text(2, .77, "1 m longitudinal strip (out of section)", ha="center", fontsize=9)
+    ax.text(4.3, -.3, "Vertical soil\nsprings", fontsize=9, va="center")
+    ax.set_xlim(-.35, 5.35); ax.set_ylim(-1.18, 1.72); ax.axis("off")
+    fig.tight_layout(pad=.4)
+    return fig
 
 
 def calculate_reference_scaled_ll_base_pressure(inputs, vehicle_inputs) -> float:
@@ -388,8 +458,11 @@ with st.sidebar:
                                        value=1.20, step=0.1, format="%.3f")
     safe_bearing_capacity = st.number_input("Safe bearing capacity (tf/m²) — reference",
                                             min_value=0.0, value=10.0, step=0.5, format="%.2f")
-    frame_k = st.number_input("Modulus of subgrade reaction (tf/m³)", min_value=1.0,
-                              value=1000.0, step=100.0)
+    frame_k = st.number_input(
+        "Modulus of subgrade reaction (tf/m³)", min_value=1.0,
+        value=1000.0, step=100.0, format="%.4f", key="stage1_foundation_modulus",
+        help="Engineer-approved vertical subgrade modulus for the culvert base. "
+             "See Calculations → Spring Constant for the granular-soil reference table.")
     # Free-text entry lets engineers type decimal or scientific notation,
     # exactly as shown in the design note (e.g. 2.0E+05 and 3.2E+04).
     steel_modulus_text = st.text_input(
@@ -937,6 +1010,76 @@ with tab_drawing:
         except Exception as error:
             st.error(f"Detailed Section Sheet 2 generation failed: {error}")
 
+def draw_surcharge_case_diagrams(inputs: CulvertInputs, pressures: dict):
+    """Combined earth-pressure and live-load surcharge schematics for all three cases."""
+    from matplotlib.patches import Patch
+
+    cases = pressures['surcharge_cases']
+    total_width = inputs.clear_width_m + 2.0 * inputs.wall_thickness_m
+    total_height = (inputs.clear_height_m + inputs.top_slab_thickness_m
+                    + inputs.bottom_slab_thickness_m)
+    if total_width <= 0 or total_height <= 0:
+        raise ValueError("Culvert dimensions must be positive.")
+    # Normalized cross-section; current wall/slab/haunch proportions.
+    wall = inputs.wall_thickness_m / total_width
+    top = inputs.top_slab_thickness_m / total_height
+    bottom = inputs.bottom_slab_thickness_m / total_height
+    hx = inputs.haunch_width_m / total_width if inputs.haunch_count else 0.0
+    hy = inputs.haunch_height_m / total_height if inputs.haunch_count else 0.0
+    inner_top, inner_bottom = 1.0 - top, bottom
+
+    # Match the existing reference calculation datum (top face H = 0).
+    # Soil weight appears on both walls; q_s is separate, selected per case.
+    # Earth cushion and other loads are kept separate as in the original table.
+    earth_bottom = max(0.0, float(pressures['pressure_gradient_tf_m3']) * total_height)
+    max_surcharge = max(float(pressures['surcharge_pressure_tf_m2']), 0.0)
+    pressure_scale = 0.58 / max(earth_bottom + max_surcharge, 1e-9)
+    fig, axes = plt.subplots(1, 3, figsize=(12.0, 3.35), facecolor='white')
+    for ax, case in zip(axes, cases):
+        ax.set_facecolor('white')
+        ax.plot([0,1,1,0,0], [0,0,1,1,0], color='black', lw=1.4)
+        opening = [
+            (wall+hx,inner_bottom), (1-wall-hx,inner_bottom),
+            (1-wall,inner_bottom+hy), (1-wall,inner_top-hy),
+            (1-wall-hx,inner_top), (wall+hx,inner_top),
+            (wall,inner_top-hy), (wall,inner_bottom+hy), (wall+hx,inner_bottom),
+        ]
+        ax.plot(*zip(*opening), color='black', lw=1.1)
+        left, right = float(case['Left Wall (t/m²)']), float(case['Right Wall (t/m²)'])
+        for xwall, sign, pressure in [(0.0,-1.0,left),(1.0,1.0,right)]:
+            # Uniform rectangular surcharge is adjacent to the wall; the
+            # triangular earth-pressure wedge is outside it (on BOTH walls).
+            boundary = xwall + sign * pressure * pressure_scale
+            tip = boundary + sign * earth_bottom * pressure_scale
+            if earth_bottom > 0:
+                ax.fill([boundary, tip, boundary], [1,0,0],
+                        facecolor='white', edgecolor='#333333', linewidth=.8, zorder=1)
+            if pressure > 0:
+                ax.fill_betweenx([0,1], xwall, boundary, color='#d3d3d3', zorder=1)
+                ax.plot([xwall,boundary,boundary,xwall], [0,0,1,1], color='black', lw=.75, zorder=2)
+            for y in [.10,.26,.42,.58,.74,.90]:
+                earth_outer = boundary + sign * earth_bottom * (1-y) * pressure_scale
+                if abs(earth_outer-boundary) > .015:
+                    ax.annotate('', xy=(boundary,y), xytext=(earth_outer,y),
+                                arrowprops=dict(arrowstyle='->', lw=.75, color='black',
+                                                shrinkA=0, shrinkB=0, mutation_scale=7), zorder=3)
+                if abs(boundary-xwall) > .015:
+                    ax.annotate('', xy=(xwall,y), xytext=(boundary,y),
+                                arrowprops=dict(arrowstyle='->', lw=.75, color='black',
+                                                shrinkA=0, shrinkB=0, mutation_scale=7), zorder=3)
+        ax.set_title(f"{case['Load Case']} surcharge", fontsize=10.5, fontweight='bold', pad=7)
+        ax.text(.5,-.10,f"LL surcharge: L {left:.4g} | R {right:.4g} t/m²",
+                ha='center', va='top', fontsize=8.8, color='black')
+        ax.set_xlim(-.63,1.63); ax.set_ylim(-.22,1.07)
+        ax.set_aspect('equal'); ax.axis('off')
+    fig.legend(handles=[
+        Patch(facecolor='white',edgecolor='#333333',label='Earth pressure (both walls)'),
+        Patch(facecolor='#d3d3d3',edgecolor='#333333',label='Live load surcharge'),
+    ], loc='lower center', ncol=2, frameon=False, fontsize=9)
+    fig.tight_layout(rect=[0,.095,1,1], pad=.5, w_pad=.7)
+    return fig
+
+
 def draw_earth_pressure_design_note(inputs: CulvertInputs, pressures: dict):
     """Draw a labelled earth-pressure cross-section inspired by the source note.
 
@@ -1259,6 +1402,47 @@ with tab_calcs:
 
     with spring_constant_tab:
         st.subheader('Spring Constant')
+        st.markdown("**Modulus of subgrade reaction for granular soils, ηₕ (lateral pile reference)**")
+        st.caption("IS 2911 (Part 1/Sec 1):2010, Annex C, Table 3, Clause C-2.1. "
+                   "Dry and submerged ranges are in × 10³ kN/m³.")
+        spring_soil_rows = _spring_soil_reference_rows()
+        st.dataframe(spring_soil_rows, hide_index=True, use_container_width=True)
+
+        with st.expander("Soil reference lookup", expanded=False):
+            _soil_col, _water_col, _n_col = st.columns(3)
+            with _soil_col:
+                _spring_soil = st.selectbox("Soil type", list(_SPRING_SOIL_RANGES), index=2, key="spring_reference_soil")
+            with _water_col:
+                _spring_water = st.selectbox("Soil condition", ["Dry", "Submerged"], key="spring_reference_condition")
+            _, _n_bounds, _soil_ranges = _SPRING_SOIL_RANGES[_spring_soil]
+            _eta_low, _eta_high = _soil_ranges[_spring_water]
+            _spring_n = None
+            _spring_manual = None
+            with _n_col:
+                if _n_bounds is not None:
+                    _n1, _n2 = _n_bounds
+                    _spring_n = st.number_input("SPT N (blows/30 cm)", min_value=_n1, max_value=_n2,
+                                                value=_n1, step=1.0, key="spring_n_" + _spring_soil)
+                else:
+                    _min_eta = 0.0 if _eta_low == 0 else _eta_low
+                    _spring_manual = st.number_input(
+                        "Selected ηₕ (×10³ kN/m³)", min_value=_min_eta, max_value=_eta_high,
+                        value=(_eta_low + _eta_high) / 2, step=0.01, format="%.3f",
+                        key="spring_eta_" + _spring_soil + "_" + _spring_water,
+                        help="Enter a measured or engineer-selected value; very loose sand must be strictly below the upper limit.")
+            try:
+                _eta_table = _spring_reference_eta(_spring_soil, _spring_water, n=_spring_n, manual=_spring_manual)
+                _eta_kn = _eta_table * 1000.0
+                _eta_tf = _eta_kn / TF_TO_KN
+                st.metric("Reference lateral ηₕ (tf/m³)", f"{_eta_tf:,.4f}")
+            except ValueError as exc:
+                st.warning(str(exc))
+
+        st.markdown("**Calculation of spring constant (1 m longitudinal strip)**")
+        _spring_figure = _spring_tributary_schematic()
+        spring_schematic_png = figure_to_png(_spring_figure)
+        st.pyplot(_spring_figure, use_container_width=True)
+        plt.close(_spring_figure)
         _report_messages.append(str('Spring constant = current subgrade modulus × tributary width from '
                    'the active bottom-slab FEM mesh (1 m longitudinal strip).'))
         # This is the SAME centreline mesh and the SAME half-adjacent-element
@@ -1309,6 +1493,23 @@ with tab_calcs:
                     'Spring constant (t/m)': st.column_config.NumberColumn('Spring constant (t/m)', format='%.2f'),
                 },
             )
+            # Full-precision inputs are used for each substitution, and only displayed
+            # values are rounded; the four-row report format is unchanged.
+            spring_formula_lines = []
+            for _j, _r in enumerate(springs['rows']):
+                _left = _base_stations[_j] - _base_stations[_j-1] if _j else 0.0
+                _right = (_base_stations[_j+1] - _base_stations[_j]
+                          if _j + 1 < len(_base_stations) else 0.0)
+                _no = _r['S.No.']
+                spring_formula_lines.append(
+                    f"b{_no} = ({_left:.6g} + {_right:.6g}) / 2 = {_r['Eff. Width (m)']:.4f} m; "
+                    f"K{_no} = {springs['subgrade_reaction_modulus_tf_m3']:.6g} × "
+                    f"{_r['Eff. Width (m)']:.6g} × {springs['strip_width_m']:g} = "
+                    f"{_r['Spring constant (t/m)']:.2f} tf/m"
+                )
+            st.markdown("**Substitution for each node**")
+            for _spring_line in spring_formula_lines:
+                st.write(_spring_line)
             _report_messages.append(str(f"Subgrade modulus: {springs['subgrade_reaction_modulus_tf_m3']:.2f} t/m³ · "
                        'Spring constant = Modulus × Effective width × 1 m strip.'))
             _report_messages.append(str(f'Four displayed rows represent the first four bottom-slab mesh nodes; '
@@ -1355,6 +1556,25 @@ with tab_calcs:
                 st.caption(f"Earth cushion height: {pressures['earth_cushion_m']:.3f} m")
             _report_messages.append(str('Earth pressure = K₀ × backfill density × depth H. '
                        'Surcharge and cushion pressures are shown separately, not added to each station pressure.'))
+
+            st.markdown("**Live Load Surcharge — Three Load Cases**")
+            st.latex(r"P_s = K_0 \times \gamma \times h_s")
+            st.write(f"Pₛ = {pressures['k0']:.4g} × {pressures['backfill_density_tf_m3']:.4g} × "
+                     f"{pressures['surcharge_equivalent_height_m']:.4g} = "
+                     f"**{pressures['surcharge_pressure_tf_m2']:.4f} t/m²**")
+            st.dataframe(pressures['surcharge_cases'], hide_index=True, use_container_width=True,
+                         column_config={
+                             'Load Case': st.column_config.TextColumn('Load Case'),
+                             'Left Wall (t/m²)': st.column_config.NumberColumn('Left Wall (t/m²)', format='%.4f'),
+                             'Right Wall (t/m²)': st.column_config.NumberColumn('Right Wall (t/m²)', format='%.4f'),
+                         })
+            _surcharge_figure = draw_surcharge_case_diagrams(inputs, pressures)
+            surcharge_case_png = figure_to_png(_surcharge_figure)
+            st.pyplot(_surcharge_figure, use_container_width=True)
+            plt.close(_surcharge_figure)
+            st.caption("Combined earth pressure and surcharge diagrams (unfactored). The table above lists only "
+                       "additional surcharge. Earth cushion remains separate; the three cases have not been "
+                       "connected to the structural analysis.")
         except (ValueError, TypeError) as exc:
             _report_notice(st.error, f'Cannot calculate Earth Pressure: {exc}')
 

@@ -1,4 +1,4 @@
-
+"""PDF export of the current Streamlit calculation snapshot. No design solver."""
 import io
 import math
 from xml.sax.saxutils import escape
@@ -131,7 +131,21 @@ def build_design_note_pdf(ctx):
         schematic.add(Polygon([xx,y,xx-3,y-5,xx+3,y-5],fillColor=None,strokeColor=colors.grey,strokeWidth=.5))
     story.append(schematic)
     story.append(NextPageTemplate('remaining'))
-    title('Calculation of spring constant',True); table(ctx['springs']['rows'],cols('S.No.','Node No.','Eff. Width (m)','Spring constant (t/m)'),{'Eff. Width (m)':'.4f','Spring constant (t/m)':'.2f'})
+    title('Calculation of spring constant',True)
+    title('Modulus of subgrade reaction for granular soils, ηₕ')
+    table(ctx['spring_soil_rows'],cols('Sl. No.','Soil Type','N (Blows/30 cm)','Dry','Submerged'),
+          groups=[('Range of ηₕ (kN/m³ × 10³)',3,4)])
+    title('Spring stiffness — 1 m longitudinal strip')
+    image(ctx.get('spring_schematic_png'))
+    text('Effective tributary width bᵢ = (Lleft + Lright)/2; missing end-node length = 0.')
+    text('Tributary area Aᵢ = bᵢ × B; B = 1.00 m. Spring constant Kᵢ = kᵥ × Aᵢ = kᵥ × bᵢ × B.')
+    text(f"Active vertical modulus kᵥ = {ctx['springs']['subgrade_reaction_modulus_tf_m3']:,.4f} tf/m³.")
+    table(ctx['springs']['rows'],cols('S.No.','Node No.','Eff. Width (m)','Spring constant (t/m)'),{'Eff. Width (m)':'.4f','Spring constant (t/m)':'.2f'})
+    for spring_line in ctx['spring_formula_lines']:
+        text(spring_line)
+    # Keep the enlarged spring calculation together and preserve the existing
+    # earth-pressure/braking layout on the following page.
+    story.append(PageBreak())
 
     pr=ctx['pressures']
     # Reference-style wall section; pressure arrow lengths use live schedule.
@@ -172,7 +186,15 @@ def build_design_note_pdf(ctx):
     story.append(ep)
     title('Earth Pressure per meter width'); table(pr['rows'],cols('S.No.','Earth Pressure at','H (m)','Earth Pressure (t/m²)'))
     kv([('LL Surcharge Pressure',pr['surcharge_pressure_tf_m2'],'t/m²'),('Horizontal Pressure on Side Wall Due to Earth Cushion',pr['cushion_pressure_tf_m2'],'t/m²')])
-    title('Braking Force'); text('As per Cl. 211.2, IRC 6-2017, braking force shall be 20% for first two lanes plus 5% for lanes in excess of two.')
+    title('Live Load Surcharge — Three Load Cases')
+    text('Pₛ = K₀ × γ × hₛ')
+    text(f"Pₛ = {pr['k0']:.4g} × {pr['backfill_density_tf_m3']:.4g} × "
+         f"{pr['surcharge_equivalent_height_m']:.4g} = {pr['surcharge_pressure_tf_m2']:.4f} t/m²")
+    table(pr['surcharge_cases'],cols('Load Case','Left Wall (t/m²)','Right Wall (t/m²)'),
+          {'Left Wall (t/m²)':'.4f','Right Wall (t/m²)':'.4f'})
+    image(ctx['surcharge_case_png'])
+    # text('Earth pressure acts on both walls; the table lists additional surcharge only. Earth cushion is separate. These diagrams are unfactored and not new structural-analysis load cases.')
+    title('Braking Force',True); text('As per Cl. 211.2, IRC 6-2017, braking force shall be 20% for first two lanes plus 5% for lanes in excess of two.')
     for r in ctx['braking_calcs']['cases']:
         title(r['Case']); kv([(r['Main force label'],r['Main force (t)'],'t'),('Force due to class A',r['Class A force (t)'],'t'),('Total horizontal force',r['Total horizontal force (t)'],'t'),('Braking force',r['Braking force (t/m)'],'t/m'),('Moment due to braking',r['Moment due to braking (t-m/m)'],'t-m/m')])
     # Portrait temperature sheets, using the current calculation snapshot.
@@ -269,19 +291,21 @@ def build_design_note_pdf(ctx):
     table(ctx['uls_flexural_result']['rows'],[(k,{'Depth Check':'Check','Steel Check':'Check','d min (mm)':'dmin (mm)','d provided (mm)':'dprovided (mm)','Ast min (mm²/m)':'Astmin (mm²/m)'}.get(k,k)) for k in ['Component','Section','Face','Xu max/d','Xu max (m)','R lim (MPa)','d min (mm)','d provided (mm)','Depth Check','Design Moment (t-m)','Ast Reqd. (mm²/m)','Ast Lim (mm²/m)','Ast min (mm²/m)','Ast provided (mm²/m)','Steel Check']])
     title('Distribution Reinforcement',True); text('Transverse steel — as per Cl. 16.6.1.1(3), IRC 112:2020, at least 20% of tension steel.')
     table(ctx['distribution_result']['rows'],[('Member','S.No.'),('Surface','Surface'),('Position','Location'),('Required As (mm²/m)','Ast Reqd. (mm²/m)'),('Diameter (mm)','Dia'),('Spacing (mm)','Spacing'),('Provided As (mm²/m)','mm²/m'),('Check','Check')],groups=[('Transverse steel',0,3),('Reinf. Provided',4,6),('',7,7)])
-    title('Check for strength (ULS : Basic Combination) (Max. Shear force)'); text('Shear resistance without shear reinf. — As per Cl. 10.3.2, IRC 112:2020.'); text('top slab designed on the basis of effective width need not be checked for shear Cl. 305.16 2(ii) Note, IRC:112-2020')
+    title('Check for strength (ULS : Basic Combination) (Max. Shear force)'); text('Shear resistance without shear reinf. — As per Cl. 10.3.2, IRC 112:2020.'); text('Original design note: top slab designed on the basis of effective width need not be checked for shear (Cl. 305.16 2(ii), as cited in the reference). Applicability requires review.')
     sh=ctx['shear_strength']; table(sh['rows'],[(k,{'ρl = As/(bw d)':'ρl = Asl/bwd'}.get(k,k)) for k in sh['columns']])
     title('Shear reinforcement',True)
     if sh['required_count']:
         st=ctx.get('stirrup_table')
         if st is None: raise ValueError('Current stirrup check unavailable')
         table(st['rows'],[(k,k) for k in st['columns']])
+        if st['fail_count']:
+            text(f"Shear reinforcement checks not satisfied: {st['fail_count']}")
     else: text('No shear-critical sections in the current schedule.')
     title('Check for stress (SLS : Rare Combination)'); text(f"For Short Term Effect — Modular Ratio, m = {ctx['sls']['materials']['es_gpa']/ctx['sls']['materials']['ecm_gpa']:.2f}")
     text('xu = [−m Ast + √((m Ast)² + 2 b d m Ast)] / b\nIcr = b xu³/3 + m Ast (d − xu)²\nConcrete stress = M xu/Icr; permissible = 0.48 fck\nTensile stress = m M (d − xu)/Icr; permissible = min(0.8 fyk, 300 MPa)')
     table(ctx['rare_rows'],[(k,lab) for k,lab in [('Component','Component'),('Section','Section'),('Face / location','Face / location'),('A_st provided (mm²/m)','Ast provided (mm²)'),('x_u (mm)','xu (in mm)'),('I_cr (m⁴)','2nd MOI, Icr (m⁴)'),('Moment (t·m/m)','Moment (t-m)'),('Concrete stress (t/m²)','Comp. Stress (t/m²)'),('Concrete limit (t/m²)','Permissible'),('Steel stress (t/m²)','Tensile Stress (t/m²)'),('Steel limit (t/m²)','Permissible'),('Check','Check')]])
     title('Check for crack width (SLS : Quasi-Permanent Combination)',True)
-    text('As per clause 12.3.4 IRC 112:2020\n\nSurface crack width, Wk = Sr,max (εsm − εcm)\n\nSr,max: Maximum crack spacing; \nεsm: Mean strain in reinforcement; \nεcm: Mean strain in concrete between cracks.\n\nεsm − εcm = [σsc − kt (fct,eff/ρp,eff)(1 + αe ρp,eff)]/Es ≥ 0.6 σsc/Es\n\nσsc: Stress in tension reinforcement assuming cracked section; \nαe: Modular ratio.\n\nρp,eff = As/Ac,eff; \nAc,eff: lesser of 2.5(h−d), (h−x/3), h/2.\n\nkt = 0.5; \nk1 = 0.8 for deformed bar; k2 = 0.5 for bending.\n\nSr,max = 3.4 c + 0.425 k1 k2 Φ/ρp,eff, where bonded reinforcement spacing ≤ 5(c + Φ/2).\n\nΦeq = (n1 Φ1² + n2 Φ2²)/(n1 Φ1 + n2 Φ2)')
+    text('As per clause 12.3.4 IRC 112:2020\nSurface crack width, Wk = Sr,max (εsm − εcm)\nSr,max: Maximum crack spacing; εsm: Mean strain in reinforcement; εcm: Mean strain in concrete between cracks.\nεsm − εcm = [σsc − kt (fct,eff/ρp,eff)(1 + αe ρp,eff)]/Es ≥ 0.6 σsc/Es\nσsc: Stress in tension reinforcement assuming cracked section; αe: Modular ratio.\nρp,eff = As/Ac,eff; Ac,eff: lesser of 2.5(h−d), (h−x/3), h/2.\nkt = 0.5; k1 = 0.8 for deformed bar; k2 = 0.5 for bending.\nSr,max = 3.4 c + 0.425 k1 k2 Φ/ρp,eff, where bonded reinforcement spacing ≤ 5(c + Φ/2).\nΦeq = (n1 Φ1² + n2 Φ2²)/(n1 Φ1 + n2 Φ2)')
     table(ctx['quasi_rows'],[(k,lab) for k,lab in [('Component','Component'),('Section','Section'),('Face / location','Face / location'),('A_st (mm²/m)','Ast (mm²)'),('A_c,eff (mm²/m)','Ac,eff (mm²)'),('ρ_p,eff','ρp,eff'),('Φ_eq (mm)','Φeq'),('Clear cover (mm)','Clear Cover (mm)'),('5(c + Φ/2) (mm)','S<= 5 (c+Φ/2)'),('S_r,max (mm)','Sr max (mm)'),('Quasi moment (tf·m/m)','Quasi Permanent Moment (t-m)'),('σ_sc (MPa)','σsc (MPa)'),('ε_sm − ε_cm','εsm − εcm'),('Crack width (mm)','Crack width (mm)')]])
     def footer(c,d):
         c.setFont('CulvertSans',8); c.setFillColor(colors.HexColor('#475569')); c.drawString(margin,16,'RCC Box Culvert'); c.drawRightString(page[0]-margin,16,f'Page {d.page}')
