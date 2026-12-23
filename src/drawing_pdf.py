@@ -1,4 +1,4 @@
-"""Render live CAD sheets into a three-page vector A2 PDF."""
+
 from io import StringIO
 
 

@@ -1,16 +1,4 @@
-"""Sheet 2 of 3: reference-based dimensioned RCC culvert detailed sections.
 
-This creates an A2-style engineering REVIEW sheet based on the supplied
-'General Arrangement Drawing' PDF page 2, including Sections B-B and C-C,
-curtain-wall Types I/II, Shear Key X, and the U-type wing-wall reference.
-
-Only the culvert box's actual geometry is parametric from CulvertInputs.
-Curtain-wall sizes, apron/fill/slope and wing-wall detailing are *source sheet*
-references, not recalculated structural designs. PDF/DXF output must not be
-used as a construction/fabrication drawing without engineer validation.
-
-DXF coordinates are A2 PAPER millimetres, not 1:1 world/site coordinates.
-"""
 from __future__ import annotations
 from dataclasses import dataclass
 from io import BytesIO, StringIO

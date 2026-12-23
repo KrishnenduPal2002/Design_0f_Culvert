@@ -1,21 +1,4 @@
-"""EXPERIMENTAL 2D plane-frame FEM for a 1 m longitudinal RCC box-culvert strip.
 
-This is an independently implemented educational/engineering *prototype*, NOT
-STAAD, IRC-compliant verification, a certified structural model, or engineering
-approval. Engineering reviewer must verify frame centreline conventions,
-loads, direction, units, supports/subgrade springs and mesh convergence.
-
-Coordinate system: x to the right, y upwards; kN, m, kN.m; 1m longitudinal
-strip. Each 2-node Euler-Bernoulli frame element has 6 DOF: (ux,uy,rz) each.
-A horizontal anchor at bottom left fixes rigid-body drift. Vertical Winkler
-springs at bottom nodes give vertical foundation support. A bilateral spring
-model resists tension unrealistically; optional compression-only active-set is
-experimental and requires checking uplift/contact convergence independently.
-
-All load cases are assembled in a single global vector using USER-SELECTED
-factors; this solves combined member actions (rather than summing unrelated
-pressures or magnitudes). Factored design limits/envelopes are NOT certified.
-"""
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 import math

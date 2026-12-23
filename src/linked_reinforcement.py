@@ -1,4 +1,4 @@
-"""Trial reinforcement and linked demand mappings. Not an approved design method."""
+
 import math
 import warnings
 

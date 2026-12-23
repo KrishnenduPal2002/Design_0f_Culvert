@@ -1,4 +1,4 @@
-"""Stage 7 quantity summary charts — NOT reinforcement or construction drawings."""
+
 from collections import defaultdict
 import matplotlib
 matplotlib.use('Agg')

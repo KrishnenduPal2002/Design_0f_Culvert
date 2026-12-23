@@ -1,13 +1,4 @@
-"""Stage 2: unfactored lateral earth pressure and equivalent surcharge.
 
-Design-note reference: page 2, 'Earth Pressure per meter width'.
-The note uses K0=0.5, gamma_soil=2.0 t/m^3 and surcharge height=1.2 m.
-Pressure is in metric tonne-force/m^2 (tf/m^2); conversion to kPa uses
-1 tf = 9.80665 kN. Depth z is measured downward from the reference datum
-used in the design note (top slab upper surface), NOT from ground level.
-
-This module is a transparent pressure calculator, not a structural solver.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass

@@ -1,14 +1,4 @@
-"""Stage 4: import, display and compare engineer-mapped frame-analysis outputs.
 
-IMPORTANT: This module does NOT solve the structure and does NOT read raw STAAD
-member-force exports directly. An engineer must transform the relevant STAAD
-member-end / location / sign convention into the explicit normalized CSV schema.
-Design-note rows below are transcribed *reference results*, not independently
-calculated or certified results. No structural adequacy assessment is done.
-
-Original design-note p. 4: signed MZ values in tf.m/m for ULS, rare SLS and
-quasi-permanent; p.5: ULS shear magnitudes in tf/m.
-"""
 from __future__ import annotations
 
 import csv

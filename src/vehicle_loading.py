@@ -1,15 +1,4 @@
-"""Stage 3: workbook-reference vehicle load stations, impact and dispersion.
 
-Source: `Design of Culvert 1x3x3 (Fill=0.3m).xlsx`, Input sheet:
-E1/E3/E2, J5, T10, N11:O30, C15, J13, B18:J25, T12, T13.
-
-This reproduces selected SPREADSHEET calculations for 70R(W), 40T Bogie,
-70R tracked equivalent load stations, 385T special vehicle and Custom Pattern. It is *not* an independently validated IRC 6 loading model.
-The wheel contributions are in tonne-force (tf), not kilograms, and
-P / effective_width is the spreadsheet's LOAD PER UNIT WIDTH. These
-components must NOT be treated as analysed moments, ULS reactions, or
-member design forces without the structural engineer's approval.
-"""
 from __future__ import annotations
 from dataclasses import dataclass, asdict
 import math

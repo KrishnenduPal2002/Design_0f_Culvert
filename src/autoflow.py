@@ -1,9 +1,4 @@
-"""Input-driven, experimental RCC box section checks.
 
-These helpers deliberately do not read historical design-force or reinforcement
-quantities. Their results are PRELIMINARY and require an engineer-reviewed
-load model, load-factor sets, boundary conditions, bar detail and design codes.
-"""
 from __future__ import annotations
 
 import math

@@ -1,10 +1,4 @@
-"""Calculate output-worksheet summary cells from independent vehicle member-end FEM.
 
-No workbook values are read or used as prediction inputs. Lookup metadata
-contains only source beam/end selectors and summary MAX/MIN conventions.
-The independent vehicle solver currently remains unvalidated against workbook
-output, so its predictions must not silently enter approved design tables.
-"""
 from __future__ import annotations
 import json,math
 from pathlib import Path

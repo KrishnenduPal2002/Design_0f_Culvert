@@ -1,9 +1,4 @@
-"""Live ULS/Rare/Quasi static Normal moments using the existing FEM.
 
-Original workbook load-factor/section mapping; not stored output forces.
-The four-vehicle live-load envelope and thermal factors remain separately
-unvalidated and are deliberately not fabricated here.
-"""
 from __future__ import annotations
 import math
 from dataclasses import replace

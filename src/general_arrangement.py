@@ -1,14 +1,4 @@
-"""Reference-based reconstruction of Sheet 1 (GAD) for the RCC 1x3x3 box culvert.
 
-This is a distinct sheet-layout generator, not the original CAD geometry and not
-an engineering-approved construction drawing. Cross-sectional geometry and
-length use the application's current CulvertInputs. Site-specific wing-wall,
-level, apron and road values are explicit GADInputs, initially transcribed from
-Sheet 1 of the supplied drawing. No change to geometry silently redesigns the
-wing walls, flood levels, pavement or foundation.
-
-Outputs: vector A2 landscape PDF, PNG preview and a paper-layout DXF.
-"""
 from __future__ import annotations
 
 from dataclasses import dataclass

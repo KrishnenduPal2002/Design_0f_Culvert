@@ -1,9 +1,4 @@
-"""Stage 7 BBS quantity arithmetic from engineer's BBS (2) reference case.
 
-DO NOT use this as a construction bar bending schedule. Cutting lengths,
-anchorage, lap, bends and bar counts must come from approved reinforcement drawings.
-Reference bars with zero/unknown diameter are EXCLUDED and flagged.
-"""
 from __future__ import annotations
 from copy import deepcopy
 from functools import lru_cache

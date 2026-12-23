@@ -1,8 +1,4 @@
-"""Stage 6: numeric verification of the existing solver against workbook envelopes.
 
-Nothing here replaces or modifies the Streamlit Design Moment / Shear tables.
-The caller must not use output values as inputs for the FEM calculation.
-"""
 from __future__ import annotations
 import csv
 import io

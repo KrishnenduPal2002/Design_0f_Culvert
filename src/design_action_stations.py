@@ -1,12 +1,4 @@
-"""Stage 2: section-station recovery for signed frame actions.
 
-No Streamlit changes. This module produces audited *diagnostic* results and
-never substitutes unverified actions into the reference design schedules.
-
-Solver element orientation is taken from coordinates, not guessed from names.
-The same physical boundary is reported with the element on its requested side;
-if a station lies at a joint, end actions are not casually averaged.
-"""
 from __future__ import annotations
 
 import csv

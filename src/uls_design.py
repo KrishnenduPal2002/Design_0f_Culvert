@@ -1,14 +1,4 @@
-"""Stage 5 — ULS checks translated from workbook Design!52:166.
 
-IMPORTANT: These are transparent engineering *reference checks*, not approved
-member design. The default demand (Mu/Vu) comes from cached outputs in the
-original Excel, NOT from the experimental Python frame model. Row-to-member
-mapping, load factors, ULS envelopes and IRC design assumptions must be
-reviewed by the responsible structural engineer before any structural use.
-
-The single-cell culvert has no interior wall. Invalid/blank cells in the
-interior-wall and non-applicable worksheet rows are NOT considered passing.
-"""
 from __future__ import annotations
 
 import json

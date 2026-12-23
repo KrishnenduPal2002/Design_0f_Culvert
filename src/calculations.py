@@ -1,13 +1,3 @@
-"""Integrate Stage 1 geometry and Stage 2/3 preliminary loading previews.
-
-These results are UNFACTORED, presented in separate categories, and are NOT
-STAAD/structural-analysis loads or valid ULS/SLS design combinations.
-
-Units matter: the geometry module uses m, m³ and kN; the Stage 2/3 design-note
-references use metric tonne-force (tf) and tf/m² or tf/m. DO NOT add a lateral
-pressure or a braking line load to total vertical concrete self-weight.
-"""
-
 from __future__ import annotations
 
 from dataclasses import asdict
@@ -35,10 +25,7 @@ from .reinforcement_drawings import build_reinforcement_review
 
 
 
-# Stage 1 — Dead Load and SIDL (the supplied design-note example, in tf).
-# Unlike preliminary_self_weight (kN), this schedule intentionally includes
-# wearing course, earth cushion, crash barriers and parapets. It is a separate
-# design-note comparison and must not be added again to concrete self-weight.
+# Stage 1 — Dead Load and SIDL 
 def default_dead_load_sidl_rows(inputs: CulvertInputs) -> list[dict]:
     """Editable default schedule; values follow the supplied dead-load table.
 
@@ -59,9 +46,6 @@ def default_dead_load_sidl_rows(inputs: CulvertInputs) -> list[dict]:
         ('Bottom Slab', 1, l, w, inputs.bottom_slab_thickness_m, concrete, 'Rectangle', None),
         ('Side Wall', 2, l, inputs.wall_thickness_m, inputs.clear_height_m, concrete, 'Rectangle', None),
         ('Int. Wall', 1, l, inputs.internal_wall_thickness_m, inputs.clear_height_m, concrete, 'Rectangle', None),
-        # Recompute wearing-coat depth from the design input. The reference
-        # dead-load sheet used 65 mm whereas the design-geometry input used
-        # 50 mm; do not freeze one source value into a variable-input table.
         ('Wearing Coat', 1, max(l - 1.0, 0.0), w,
          inputs.wearing_coat_thickness_m, wearing, 'Rectangle', None),
         ('Earth Cushion', 1, max(l - 1.0, 0.0), w, inputs.earth_cushion_m, soil, 'Rectangle', None),
@@ -153,10 +137,6 @@ def calculate_dead_load_sidl(
     }
 
 
-# Stage 1 reference nodal spring constants for a one-metre strip of the box.
-# The screenshot gives widths rounded to two decimals, but 0.0625 and 0.1375 m
-# are needed to reproduce its displayed spring constants at K = 1000 tf/m³.
-# This reference table is independent of the experimental FEM spring layout.
 def default_spring_constant_rows() -> list[dict]:
     """Return the four editable tributary widths from the spring-constant table."""
     return [
@@ -206,12 +186,6 @@ def calculate_spring_constants(inputs: CulvertInputs, rows: list[dict] | None = 
         'strip_width_m': 1.0,
     }
 
-
-# Calculation subsection: Earth Pressure per metre width.
-# Depths are derived from the active geometric parameters (upper face of top
-# slab as H=0), NOT stored as the fixed depths of the original 1x3x3 example.
-# Keep earth, surcharge, and earth-cushion lateral pressures separate, as in
-# the supplied design-note screenshot. No resultant structural forces here.
 def calculate_earth_pressure_table(
     inputs: CulvertInputs,
     earth_params: EarthPressureInputs | None = None,
@@ -318,9 +292,7 @@ def calculate_braking_force_table(
         'reference_note': 'Design note reference, IRC 6:2017 Clause 211.2; source contribution values are supplied inputs.',
     }
 
-# Stage 1 — Temperature effects calculated from the supplied IRC 6:2017
-# design-note example. This independently calculates simplified equivalent
-# thermal-strip forces; it is NOT an approved STAAD thermal load case.
+
 TEMPERATURE_MODULUS_DEFAULT_TF_M2 = 3_230_000.0  # displayed as 3.23E+06 in source
 TEMPERATURE_ALPHA_DEFAULT_PER_C = 1.2e-5
 
@@ -516,11 +488,7 @@ def calculate_temperature_effects(inputs: CulvertInputs, rise_rows: list[dict] |
 
 
 
-# Original workbook: `load` worksheet, rows 215-244; moments in t-m/m.
-# Only numerically complete rows are retained (the four interior-support
-# rows with Excel #VALUE! are intentionally excluded).
-# These are workbook reference actions, NOT forces recalculated from current
-# geometry, vehicle type or experimental frame analysis.
+
 _DESIGN_MOMENT_ROWS = [
     {'Excel row': 215, 'Member': 'Top Slab', 'Location': 'End Supp.', 'Face': 'Wall face', 'ULS Normal': 3.347, 'ULS LL': 3.093, 'Rare Normal': 2.725, 'Rare LL': 2.062, 'Quasi Normal': 1.568, 'Quasi LL': 0.0},
     {'Excel row': 216, 'Member': 'Top Slab', 'Location': 'End Supp.', 'Face': 'Haunch end', 'ULS Normal': 2.65, 'ULS LL': 2.073, 'Rare Normal': 1.762, 'Rare LL': 1.382, 'Quasi Normal': 0.763, 'Quasi LL': 0.0},
@@ -608,10 +576,6 @@ def calculate_design_moment_combinations(rows: list[dict] | None = None) -> dict
     }
 
 
-# Source: original workbook `load` worksheet, rows 259-278, columns A-F.
-# Excel interior-support rows 262, 263, 267 and 268 are #VALUE!, and are
-# intentionally not given invented values for the single-cell culvert.
-# These are source ULS shear-force references, not active frame-solver outputs.
 _DESIGN_SHEAR_ROWS = [
     {'Excel row': 259, 'Member': 'Top Slab', 'Location': 'End Supp.', 'Face': 'Wall face', 'Normal': 4.882, 'LL': 0.0},
     {'Excel row': 260, 'Member': 'Top Slab', 'Location': 'End Supp.', 'Face': 'Haunch end', 'Normal': 4.410, 'LL': 0.0},
@@ -838,10 +802,6 @@ _DISTRIBUTION_REINFORCEMENT_ROWS = [
 ]
 
 
-# Reference subsection: Design Constants and effective-depth schedule for the
-# original 1x3x3 single-cell design note. These data are NOT used as structural
-# design input for the separate ULS/SLS/BBS modules or experimental frame solver.
-# They DO feed the linked reference-only ULS Flexural Strength Check below.
 def default_design_constants(inputs: CulvertInputs) -> dict:
     """Return editable design-note values; source material units are explicit.
 
@@ -955,14 +915,7 @@ def calculate_design_constants(
 
 
 
-# Excel Design!57-76 (valid single-cell flexural rows only) — the 16 visible
-# rows in "Check for strength (ULS : Basic Combination) (Max. Bending Moment)".
-# Link indices are explicit to prevent a non-applicable internal-wall row from
-# being accidentally mapped to this schedule. The side-wall moment link
-# selects the largest |ULS Total| from the two reference sides, as in the
-# provided design-note envelope. Signs are NOT used here to redesign faces.
-# (component, section, face, design-constant row, effective-depth column,
-#  flexural schedule row, flexural face, moment Excel row IDs)
+
 _ULS_FLEXURAL_LINKS = [
     ('Top Slab', 'End Supp.', 'Wall face', 0, 'Effective depth at haunch start (m)', 0, 'Outer', (215,)),
     ('Top Slab', 'End Supp.', 'Haunch end', 0, 'Effective depth at haunch end (m)', 1, 'Outer', (216,)),
@@ -1066,11 +1019,7 @@ def calculate_live_frame_flexural_demands(inputs: CulvertInputs, frame_results: 
             raise ValueError(f'No FEM element covers {member} at {station:.3f} m')
         return result
 
-    # The STAAD geometry and our FEM are drawn along member centrelines, but
-    # design sections labelled "Wall face" are at the *concrete face*, not at
-    # the frame-node intersection. Use the same physical stations as the live
-    # shear recovery. These follow the CURRENT geometry and are never fixed
-    # reference values.
+
     half_wall = inputs.wall_thickness_m / 2.0
     slab_haunch = min(span/2, half_wall + (
         inputs.haunch_width_m if inputs.haunch_count else 0.0))
@@ -1553,10 +1502,7 @@ def calculate_workbook_combined_uls_vehicle_envelope(
                     best_shear[i] = {**shear, **provenance}
             analyzed.append({'case': case_number, 'vehicle': vehicle_type,
                              'factor': factor, 'sampled_positions': result['scenario_count']})
-    # Keep the axle/wheel vehicle results separate from equivalent tracked and
-    # special-vehicle projections. The latter must not silently certify a
-    # design demand until their patch-to-1m-strip FEM mapping is validated.
-    # This diagnostic partition does not alter the original all-four envelope.
+
     def subset_envelope(rows_by_vehicle, selected, key):
         answer = []
         for index in range(16):

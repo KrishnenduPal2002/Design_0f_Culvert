@@ -1,12 +1,4 @@
-"""Parametric vehicle-only plane-frame FEM based on the four supplied STD files.
 
-Original model input coordinates, section sizes, supports and moving-load
-intensities are embedded below. NO saved member forces or workbook response
-values are solver inputs. Reference case replay uses the source load commands;
-changed spans, cover or vehicle settings regenerate dispersed moving loads.
-The latter are independent sampled predictions, not engineering-approved.
-All force units in this solver are tonne-force and metre, strip width 1 m.
-"""
 from __future__ import annotations
 from dataclasses import replace
 import math

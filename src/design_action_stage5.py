@@ -1,9 +1,4 @@
-"""Stage 5: independent workbook load-case actions and source-definition audit.
 
-Standalone structural diagnostics. NEVER writes into Streamlit tables, and
-NEVER uses the workbook's answer moments/shears as computed model forces.
-The source 502 intensities below are comparison targets only.
-"""
 from __future__ import annotations
 
 from dataclasses import replace

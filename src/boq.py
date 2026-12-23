@@ -1,9 +1,4 @@
-"""Stage 7 BOQ quantities: geometry-linked core items and reference-only BOQ lines.
 
-Do not represent the general BOQ schedule as automatically recalculated: many
-works (foundations, retaining walls, aprons, barriers and drainage) have separate
-geometries and source formulas not reproduced by this module.
-"""
 from __future__ import annotations
 from copy import deepcopy
 from functools import lru_cache

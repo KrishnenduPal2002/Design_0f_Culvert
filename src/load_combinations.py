@@ -1,10 +1,4 @@
-"""User-configured *component-wise* load factor sets.
 
-No factor in this file is asserted to be an IRC-approved load combination.
-Different dimensional/structural effects must NOT be added. Instead each
-component is reported separately after multiplication by its own factor.
-No response of a structural frame/member is computed here.
-"""
 from dataclasses import dataclass, asdict
 import math
 

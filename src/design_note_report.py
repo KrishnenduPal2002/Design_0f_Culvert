@@ -1,4 +1,4 @@
-"""PDF export of the current Streamlit calculation snapshot. No design solver."""
+
 import io
 import math
 from xml.sax.saxutils import escape

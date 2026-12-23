@@ -1,12 +1,4 @@
-"""Stage 3: reproduce design-note *braking-force summary* only.
 
-Source: Design Note Of Box Culvert 1x3x3, p.2 (IRC 6:2017 reference).
-The note gives total horizontal forces 7.94 tf and 9.14 tf and their
-rounded per-metre values 0.66 and 0.76 tf/m for a 12 m structure.
-
-This module does NOT calculate axle/vehicle load dispersion, wheel loads,
-impact factors, structural actions or ULS/SLS load combinations.
-"""
 from __future__ import annotations
 from dataclasses import dataclass
 import math

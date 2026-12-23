@@ -1,7 +1,4 @@
-"""BBS and BOQ CSV templates and revised quantity exports.
 
-CSV values are trial quantities, not approved fabrication schedules.
-"""
 import csv
 import io
 import math

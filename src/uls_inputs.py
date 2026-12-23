@@ -1,9 +1,4 @@
-"""Explicit ULS-demand interface for engineer-mapped results.
 
-Do not reinterpret raw STAAD force output: local axes, member stations, design
-combinations, units, and face-sign mappings must be resolved by the engineer.
-This CSV is a *ULS design-section mapping*, not raw STAAD output.
-"""
 from __future__ import annotations
 
 import csv

@@ -1,9 +1,4 @@
-"""Stage 8: review drawings traced from supplied reinforcement sheet + BBS(2).
 
-Not for construction: reinforcement cover, locations, lap, anchorage, bend radii,
-bar positions/counts and source inconsistencies require engineer sign-off.
-Views are schematic and should never be used as dimensions by scaling.
-"""
 from __future__ import annotations
 
 from io import BytesIO

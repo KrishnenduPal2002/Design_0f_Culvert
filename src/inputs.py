@@ -1,11 +1,4 @@
-"""Validated Stage 1 culvert design inputs.
 
-The reference-design values are kept alongside the primary geometry so that
-Streamlit input values can be exported and audited as one consistent record.
-Not every reference value is yet used by a calculation. In particular, a
-single-cell box is the only supported geometry, and source Es/Ec units have
-not been resolved against the engineering design note.
-"""
 from dataclasses import dataclass, asdict
 import math
 
@@ -27,9 +20,7 @@ class CulvertInputs:
     haunch_height_m: float = 0.15
     haunch_count: int = 4
 
-    # Extra geometry inputs. Only the single-cell model is implemented for
-    # the structural analysis and drawing modules. Multi-cell inputs can be
-    # inspected but must NOT be analysed as one cell.
+    
     number_of_cells: int = 1
     internal_wall_thickness_m: float = 0.0
     wearing_coat_thickness_m: float = 0.05

@@ -1,13 +1,4 @@
-"""Stage 6 SLS — transparent translation of the supplied Design-sheet reference.
 
-Rare-combination short-term cracked-section stresses, and quasi-permanent
-crack-width equations only. No long-term, deflection, fatigue, structural
-model/force-envelope or approved crack-width limit is assumed.
-
-The workbook uses t-force metres and its own 100 t/m2-to-MPa convention.
-This is an explicit *reference arithmetic* translation, not certified IRC
-compliance. Engineering review must confirm forces, limits and sign/face maps.
-"""
 from __future__ import annotations
 
 import csv

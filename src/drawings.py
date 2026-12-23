@@ -1,9 +1,4 @@
-"""RCC culvert cross-section and Stage 2/3 *illustrative* load drawings.
 
-Each illustration is a readable reference schematic, NOT an approved
-structural drawing, reinforcement detail, STAAD model, or load combination.
-The drawing uses the same inputs as the Streamlit calculation engine.
-"""
 from __future__ import annotations
 
 from pathlib import Path

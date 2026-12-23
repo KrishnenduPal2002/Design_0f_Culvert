@@ -1,9 +1,4 @@
-"""Recompute four independent moving-load envelopes and compare original design rows.
 
-NO workbook output numbers are used to compute FEM actions. The original
-reference values are compared only AFTER the predictions. The original STD model is benchmarked at its own geometry; changed inputs
-remain independent predictions requiring engineering validation.
-"""
 from __future__ import annotations
 from pathlib import Path
 import math

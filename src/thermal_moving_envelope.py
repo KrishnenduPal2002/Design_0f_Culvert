@@ -1,9 +1,4 @@
-"""Optional moving-load envelope with the active thermal initial strain.
 
-EXPERIMENTAL. For the *same* current FEM model and each scanned vehicle
-position, solve traffic and thermal together; do not add positive envelope
-magnitudes or reuse a cached envelope made for a different thermal case.
-"""
 from __future__ import annotations
 from dataclasses import replace
 import math

@@ -1,9 +1,4 @@
-"""Stage 8 — vehicle LL provenance audit and *unverified* independent FEM envelope.
 
-No modification to Streamlit tables or static Stage 7 components. Reference
-workbook vehicle outputs are targets only: they never enter the FEM solver.
-For 1x3x3 single-cell topology with bilateral (linear) foundation springs only.
-"""
 from __future__ import annotations
 from dataclasses import replace
 import csv

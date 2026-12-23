@@ -1,4 +1,4 @@
-"""Export combined Stage 1–4 previews and imported structural-analysis references."""
+
 
 import csv
 import io
